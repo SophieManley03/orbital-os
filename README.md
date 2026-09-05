@@ -66,3 +66,5 @@ Please open issues or PRs. Add a brief description of your change and update tes
 ---
 
 For more details, inspect the `apps/` and `packages/` folders to find per-app README and scripts.
+
+RUN prisma studio: pnpm --filter @repo/db run studio
