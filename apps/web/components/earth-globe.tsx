@@ -6,22 +6,17 @@ import { feature } from 'topojson-client';
 import type { FeatureCollection, Geometry } from 'geojson';
 import type { SatPosition } from '../hooks/use-satellites';
 
-const SIZE = 500;
-const RADIUS = 220;
-const CX = SIZE / 2;
-const CY = SIZE / 2;
-const SENSITIVITY = 0.38;
-const HALF_PI = Math.PI / 2;
-const LABEL_THRESHOLD = 50;
-const AUTO_ROTATE_DEG_PER_MS = 0.005;
+import { SIZE, RADIUS, CX, CY, SENSITIVITY, HALF_PI, LABEL_THRESHOLD, AUTO_ROTATE_DEG_PER_MS } from '../constants/globe';
 
 type Rotation = [number, number];
 
 interface EarthGlobeProps {
   satellites?: SatPosition[];
+  onSatClick?: (sat: SatPosition) => void;
+  centerOn?: [number, number]; // [lon, lat] — snaps globe to show this point
 }
 
-export function EarthGlobe({ satellites = [] }: EarthGlobeProps) {
+export function EarthGlobe({ satellites = [], onSatClick, centerOn }: EarthGlobeProps) {
   const [rotation, setRotation] = useState<Rotation>([-10, -20]);
   const [land, setLand] = useState<FeatureCollection<Geometry> | null>(null);
   const rotRef = useRef<Rotation>([-10, -20]);
@@ -38,6 +33,15 @@ export function EarthGlobe({ satellites = [] }: EarthGlobeProps) {
       })
       .catch(console.error);
   }, []);
+
+  const prevCenterKey = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!centerOn) return;
+    const key = `${centerOn[0].toFixed(2)},${centerOn[1].toFixed(2)}`;
+    if (key === prevCenterKey.current) return;
+    prevCenterKey.current = key;
+    setRotation([-centerOn[0], Math.max(-85, Math.min(85, -centerOn[1]))]);
+  }, [centerOn]);
 
   const projection = geoOrthographic()
     .scale(RADIUS).translate([CX, CY]).rotate(rotation).clipAngle(90);
@@ -61,6 +65,27 @@ export function EarthGlobe({ satellites = [] }: EarthGlobeProps) {
   }, []);
 
   const onPointerUp = useCallback(() => { dragRef.current = null; }, []);
+
+  const onClick = useCallback((e: React.MouseEvent<SVGSVGElement>) => {
+    if (!onSatClick || satellites.length === 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const viewSize = SIZE + 80; // matches viewBox width/height
+    const svgX = (e.clientX - rect.left) / rect.width * viewSize - 40;
+    const svgY = (e.clientY - rect.top) / rect.height * viewSize - 40;
+    const rot = rotRef.current;
+    const proj = geoOrthographic().scale(RADIUS).translate([CX, CY]).rotate(rot).clipAngle(90);
+    const center: [number, number] = [-rot[0], -rot[1]];
+    let nearest: SatPosition | null = null;
+    let nearestDist = 14;
+    for (const sat of satellites) {
+      if (geoDistance([sat.lon, sat.lat], center) >= HALF_PI) continue;
+      const p = proj([sat.lon, sat.lat]);
+      if (!p) continue;
+      const d = Math.hypot(p[0] - svgX, p[1] - svgY);
+      if (d < nearestDist) { nearestDist = d; nearest = sat; }
+    }
+    if (nearest) onSatClick(nearest);
+  }, [onSatClick, satellites]);
 
   useLayoutEffect(() => {
     let rafId: number;
@@ -99,6 +124,7 @@ export function EarthGlobe({ satellites = [] }: EarthGlobeProps) {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onClick={onClick}
     >
       <defs>
         <radialGradient id="oceanGrad" cx="38%" cy="35%" r="65%">
@@ -163,19 +189,21 @@ export function EarthGlobe({ satellites = [] }: EarthGlobeProps) {
       {/* Satellites — large fleets: single fast path; small fleets: dots + labels */}
       {satPath && <path d={satPath} fill="rgba(0,240,150,0.88)" />}
       {showLabels && (() => {
-        // Group satellites at the same projected pixel (within 1px)
-        type Cluster = { px: number; py: number; names: string[] };
+        // Group satellites within ~50 km of each other (co-docked / same complex)
+        type Cluster = { px: number; py: number; lon: number; lat: number; names: string[] };
         const clusters: Cluster[] = [];
         for (const sat of satellites) {
           if (geoDistance([sat.lon, sat.lat], center) >= HALF_PI) continue;
-          const p = projection([sat.lon, sat.lat]);
-          if (!p) continue;
-          const existing = clusters.find(c => Math.abs(c.px - p[0]) < 1 && Math.abs(c.py - p[1]) < 1);
+          const existing = clusters.find(
+            c => geoDistance([c.lon, c.lat], [sat.lon, sat.lat]) < 0.008 // ~50 km
+          );
           if (existing) {
             existing.names.push(sat.name);
-          } else {
-            clusters.push({ px: p[0], py: p[1], names: [sat.name] });
+            continue;
           }
+          const p = projection([sat.lon, sat.lat]);
+          if (!p) continue;
+          clusters.push({ px: p[0], py: p[1], lon: sat.lon, lat: sat.lat, names: [sat.name] });
         }
         return (
           <g clipPath="url(#sphereClip)">

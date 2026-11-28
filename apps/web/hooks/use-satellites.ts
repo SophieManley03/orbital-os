@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useEffect, useRef, useReducer, useCallback } from 'react';
 import {
   twoline2satrec,
   propagate,
@@ -10,16 +10,45 @@ import {
   degreesLong,
 } from 'satellite.js';
 import type { SatRec } from 'satellite.js';
+import { MAX_SATS, REFRESH_MS } from '../constants/satellites';
 
 export interface SatPosition {
   name: string;
   lat: number;
   lon: number;
+  alt: number;         // km above surface
+  velocity: number;    // km/s
+  inclination: number; // degrees
+  period: number;      // minutes
 }
 
-// Cap render count per fleet to keep SVG responsive
-const MAX_SATS = 1200;
-const REFRESH_MS = 30_000;
+type State = {
+  positions: SatPosition[];
+  loading: boolean;
+  error: string | null;
+};
+
+type Action =
+  | { type: 'RESET' }
+  | { type: 'FETCH_START' }
+  | { type: 'FETCH_SUCCESS'; positions: SatPosition[] }
+  | { type: 'FETCH_ERROR'; message: string }
+  | { type: 'REFRESH'; positions: SatPosition[] }
+  | { type: 'CLEAR_ERROR' };
+
+const initial: State = { positions: [], loading: false, error: null };
+
+function reducer(state: State, action: Action): State {
+  switch (action.type) {
+    case 'RESET':       return initial;
+    case 'FETCH_START': return { positions: [], loading: true, error: null };
+    case 'FETCH_SUCCESS': return { positions: action.positions, loading: false, error: null };
+    case 'FETCH_ERROR': return { ...state, loading: false, error: action.message };
+    case 'REFRESH':     return { ...state, positions: action.positions };
+    case 'CLEAR_ERROR': return { ...state, error: null };
+    default:            return state;
+  }
+}
 
 function parseTLEs(raw: string): { names: string[]; satrecs: SatRec[] } {
   const lines = raw
@@ -45,43 +74,40 @@ function computePositions(names: string[], satrecs: SatRec[]): SatPosition[] {
   const now = new Date();
   const gmst = gstime(now);
   const out: SatPosition[] = [];
-  const step =
-    satrecs.length > MAX_SATS ? Math.ceil(satrecs.length / MAX_SATS) : 1;
+  const step = satrecs.length > MAX_SATS ? Math.ceil(satrecs.length / MAX_SATS) : 1;
 
   for (let i = 0; i < satrecs.length; i += step) {
     const pv = propagate(satrecs[i], now);
     if (!pv) continue;
     const geo = eciToGeodetic(pv.position, gmst);
+    const v = pv.velocity;
+    const { nm, im } = pv.meanElements;
     out.push({
       name: names[i],
       lat: degreesLat(geo.latitude),
       lon: degreesLong(geo.longitude),
+      alt: geo.height,
+      velocity: Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z),
+      inclination: im * (180 / Math.PI),
+      period: (2 * Math.PI) / nm,
     });
   }
   return out;
 }
 
 export function useSatellites(group: string | null) {
-  const [positions, setPositions] = useState<SatPosition[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const store = useRef<{ names: string[]; satrecs: SatRec[] }>({
-    names: [],
-    satrecs: [],
-  });
+  const [state, dispatch] = useReducer(reducer, initial);
+  const store = useRef<{ names: string[]; satrecs: SatRec[] }>({ names: [], satrecs: [] });
 
   useEffect(() => {
     if (!group) {
-      setPositions([]);
-      setError(null);
+      dispatch({ type: 'RESET' });
       store.current = { names: [], satrecs: [] };
       return;
     }
 
     let cancelled = false;
-    setLoading(true);
-    setPositions([]);
-    setError(null);
+    dispatch({ type: 'FETCH_START' });
 
     fetch(`/api/tle?group=${group}`)
       .then((r) => {
@@ -91,32 +117,26 @@ export function useSatellites(group: string | null) {
       .then((raw) => {
         if (cancelled) return;
         store.current = parseTLEs(raw);
-        setPositions(
-          computePositions(store.current.names, store.current.satrecs),
-        );
-        setLoading(false);
+        dispatch({ type: 'FETCH_SUCCESS', positions: computePositions(store.current.names, store.current.satrecs) });
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setError(err instanceof Error ? err.message : `Failed to load ${group.toUpperCase()} data`);
-        setLoading(false);
+        dispatch({ type: 'FETCH_ERROR', message: err instanceof Error ? err.message : `Failed to load ${group.toUpperCase()} data` });
       });
 
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, [group]);
 
   // Refresh positions every 30 s without re-fetching TLEs
   useEffect(() => {
     if (!group) return;
     const id = setInterval(() => {
-      setPositions(
-        computePositions(store.current.names, store.current.satrecs),
-      );
+      dispatch({ type: 'REFRESH', positions: computePositions(store.current.names, store.current.satrecs) });
     }, REFRESH_MS);
     return () => clearInterval(id);
   }, [group]);
 
-  return { positions, loading, error };
+  const clearError = useCallback(() => dispatch({ type: 'CLEAR_ERROR' }), []);
+
+  return { ...state, clearError };
 }

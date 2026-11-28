@@ -1,33 +1,36 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { EarthGlobe } from '../../components/earth-globe';
 import { useSatellites } from '../../hooks/use-satellites';
-
-const FLEETS = [
-  { id: 'starlink',  label: 'STARLINK'  },
-  { id: 'stations',  label: 'STATIONS'  },
-  { id: 'gps-ops',   label: 'GPS'       },
-  { id: 'galileo',   label: 'GALILEO'   },
-  { id: 'oneweb',    label: 'ONEWEB'    },
-] as const;
-
-type FleetId = (typeof FLEETS)[number]['id'];
+import { SatellitePanel } from '../../components/satellite-panel';
+import type { SatPosition } from '../../hooks/use-satellites';
+import { FLEETS, type FleetId } from '../../constants/fleet';
 
 export default function HomePage() {
   const [fleet, setFleet] = useState<FleetId | null>(null);
-  const { positions, loading, error } = useSatellites(fleet);
-  const [toast, setToast] = useState<string | null>(null);
+  const { positions, loading, error, clearError } = useSatellites(fleet);
+  const [selected, setSelected] = useState<SatPosition | null>(null);
+  const [centerOn, setCenterOn] = useState<[number, number] | undefined>();
+  const centeredForFleet = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (fleet && positions.length > 0 && centeredForFleet.current !== fleet) {
+      centeredForFleet.current = fleet;
+      setCenterOn([positions[0].lon, positions[0].lat]);
+    }
+    if (!fleet) centeredForFleet.current = null;
+  }, [fleet, positions]);
 
   useEffect(() => {
     if (!error) return;
-    setToast(error);
-    const id = setTimeout(() => setToast(null), 5000);
+    const id = setTimeout(clearError, 5000);
     return () => clearTimeout(id);
-  }, [error]);
+  }, [error, clearError]);
 
   function toggle(id: FleetId) {
-    setFleet(prev => (prev === id ? null : id));
+    setFleet((prev) => (prev === id ? null : id));
+    setSelected(null);
   }
 
   return (
@@ -39,17 +42,26 @@ export default function HomePage() {
         className="relative"
         style={{ width: 'min(90vmin, 580px)', height: 'min(90vmin, 580px)' }}
       >
-        <EarthGlobe satellites={positions} />
+        <EarthGlobe
+          satellites={positions}
+          onSatClick={setSelected}
+          centerOn={centerOn}
+        />
       </div>
 
+      {/* Satellite detail panel */}
+      {selected && (
+        <SatellitePanel sat={selected} onClose={() => setSelected(null)} />
+      )}
+
       {/* Error toast — top right */}
-      {toast && (
+      {error && (
         <div className="fixed top-4 right-4 z-50 flex items-start gap-3 max-w-xs px-4 py-3 border border-red-400/30 bg-[#010d18]/95 backdrop-blur-sm text-red-300/90 text-[0.65rem] tracking-widest uppercase font-mono shadow-lg">
           <span className="mt-px shrink-0 text-red-400">▲</span>
-          <span>{toast}</span>
+          <span>{error}</span>
           <button
             type="button"
-            onClick={() => setToast(null)}
+            onClick={clearError}
             className="ml-auto shrink-0 text-red-300/50 hover:text-red-300/90 transition-colors"
           >
             ✕
@@ -59,7 +71,7 @@ export default function HomePage() {
 
       {/* Fleet selector — fixed bottom bar */}
       <div className="fixed bottom-7 left-0 right-0 flex justify-center items-center gap-2.5 z-10">
-        {FLEETS.map(f => {
+        {FLEETS.map((f) => {
           const active = fleet === f.id;
           return (
             <button
