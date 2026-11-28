@@ -1,14 +1,21 @@
 'use client';
 
-import { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
-import { geoOrthographic, geoPath, geoGraticule, geoDistance } from 'd3-geo';
+import { useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo } from 'react';
+import { geoOrthographic, geoPath, geoGraticule, geoDistance, geoCircle } from 'd3-geo';
 import { feature } from 'topojson-client';
 import type { FeatureCollection, Geometry } from 'geojson';
 import type { SatPosition } from '../hooks/use-satellites';
+import { antisolarPoint } from '../lib/solar';
+import { useNow } from '../hooks/use-now';
 
 import { SIZE, RADIUS, CX, CY, SENSITIVITY, HALF_PI, LABEL_THRESHOLD, AUTO_ROTATE_DEG_PER_MS } from '../constants/globe';
 
 type Rotation = [number, number];
+
+const TERMINATOR_REFRESH_MS = 5 * 60 * 1000;
+// Stacked night layers: 90° is the terminator; smaller radii darken deeper into
+// night, approximating civil/nautical/astronomical twilight bands.
+const NIGHT_LAYERS = [90, 84, 78, 72];
 
 interface EarthGlobeProps {
   satellites?: SatPosition[];
@@ -23,6 +30,13 @@ export function EarthGlobe({ satellites = [], onSatClick, centerOn }: EarthGlobe
   const dragRef = useRef<{ x: number; y: number; rot: Rotation } | null>(null);
 
   rotRef.current = rotation;
+
+  // null during SSR/hydration, then refreshed every TERMINATOR_REFRESH_MS.
+  const sunTime = useNow(TERMINATOR_REFRESH_MS);
+  const nightCenter = useMemo(
+    () => (sunTime === null ? null : antisolarPoint(new Date(sunTime))),
+    [sunTime],
+  );
 
   useEffect(() => {
     fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json')
@@ -104,6 +118,9 @@ export function EarthGlobe({ satellites = [], onSatClick, centerOn }: EarthGlobe
 
   const landPath = land ? pathGen(land) : null;
   const gratPath = pathGen(graticule);
+  const nightPaths = nightCenter
+    ? NIGHT_LAYERS.map(r => pathGen(geoCircle().center(nightCenter).radius(r)()))
+    : [];
 
   const showLabels = satellites.length > 0 && satellites.length <= LABEL_THRESHOLD;
   const center: [number, number] = [-rotation[0], -rotation[1]];
@@ -175,6 +192,15 @@ export function EarthGlobe({ satellites = [], onSatClick, centerOn }: EarthGlobe
       {landPath && (
         <g clipPath="url(#sphereClip)" filter="url(#landGlow)">
           <path d={landPath} fill="rgba(24,82,145,0.95)" stroke="rgba(0,228,255,0.6)" strokeWidth="0.55" />
+        </g>
+      )}
+
+      {/* Night side — day/night terminator */}
+      {nightPaths.length > 0 && (
+        <g clipPath="url(#sphereClip)" pointerEvents="none">
+          {nightPaths.map((d, i) => d && (
+            <path key={i} d={d} fill="rgba(0,4,12,0.2)" />
+          ))}
         </g>
       )}
 

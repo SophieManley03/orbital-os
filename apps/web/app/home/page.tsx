@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { EarthGlobe } from '../../components/earth-globe';
 import { useSatellites } from '../../hooks/use-satellites';
 import { SatellitePanel } from '../../components/satellite-panel';
+import { LiveClock } from '../../components/live-clock';
 import type { SatPosition } from '../../hooks/use-satellites';
 import { FLEETS, type FleetId } from '../../constants/fleet';
 
@@ -69,34 +70,37 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Fleet selector — fixed bottom bar */}
-      <div className="fixed bottom-7 left-0 right-0 flex justify-center items-center gap-2.5 z-10">
-        {FLEETS.map((f) => {
-          const active = fleet === f.id;
-          return (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => toggle(f.id)}
-              className={[
-                'text-[0.58rem] tracking-[0.24rem] uppercase px-3 py-1.5 border transition-colors duration-150',
-                active
-                  ? 'border-cyan-300/55 text-cyan-100 bg-cyan-900/20'
-                  : 'border-cyan-200/15 text-cyan-200/35 hover:border-cyan-200/35 hover:text-cyan-200/65',
-              ].join(' ')}
-            >
-              {f.label}
-              {active && positions.length > 0 && (
-                <span className="ml-2 text-[0.5rem] text-cyan-300/55 tracking-widest">
-                  {positions.length}
-                </span>
-              )}
-              {active && loading && (
-                <span className="ml-1.5 text-cyan-200/35">···</span>
-              )}
-            </button>
-          );
-        })}
+      {/* Fleet selector + clock — fixed bottom bar */}
+      <div className="fixed bottom-5 left-0 right-0 flex flex-col items-center gap-2.5 z-10">
+        <div className="flex justify-center items-center gap-2.5">
+          {FLEETS.map((f) => {
+            const active = fleet === f.id;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => toggle(f.id)}
+                className={[
+                  'text-[0.58rem] tracking-[0.24rem] uppercase px-3 py-1.5 border transition-colors duration-150',
+                  active
+                    ? 'border-cyan-300/55 text-cyan-100 bg-cyan-900/20'
+                    : 'border-cyan-200/15 text-cyan-200/35 hover:border-cyan-200/35 hover:text-cyan-200/65',
+                ].join(' ')}
+              >
+                {f.label}
+                {active && positions.length > 0 && (
+                  <span className="ml-2 text-[0.5rem] text-cyan-300/55 tracking-widest">
+                    {positions.length}
+                  </span>
+                )}
+                {active && loading && (
+                  <span className="ml-1.5 text-cyan-200/35">···</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        <LiveClock className="text-[0.55rem] tracking-[0.2rem] uppercase text-cyan-200/40" />
       </div>
     </div>
   );
