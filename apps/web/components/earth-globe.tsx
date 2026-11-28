@@ -21,9 +21,10 @@ interface EarthGlobeProps {
   satellites?: SatPosition[];
   onSatClick?: (sat: SatPosition) => void;
   centerOn?: [number, number]; // [lon, lat] — snaps globe to show this point
+  autoRotate?: boolean;
 }
 
-export function EarthGlobe({ satellites = [], onSatClick, centerOn }: EarthGlobeProps) {
+export function EarthGlobe({ satellites = [], onSatClick, centerOn, autoRotate = false }: EarthGlobeProps) {
   const [rotation, setRotation] = useState<Rotation>([-10, -20]);
   const [land, setLand] = useState<FeatureCollection<Geometry> | null>(null);
   const rotRef = useRef<Rotation>([-10, -20]);
@@ -102,6 +103,7 @@ export function EarthGlobe({ satellites = [], onSatClick, centerOn }: EarthGlobe
   }, [onSatClick, satellites]);
 
   useLayoutEffect(() => {
+    if (!autoRotate) return;
     let rafId: number;
     let last: number | null = null;
     function tick(now: number) {
@@ -114,7 +116,7 @@ export function EarthGlobe({ satellites = [], onSatClick, centerOn }: EarthGlobe
     }
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, []);
+  }, [autoRotate]);
 
   const landPath = land ? pathGen(land) : null;
   const gratPath = pathGen(graticule);

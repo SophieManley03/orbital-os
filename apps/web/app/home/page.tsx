@@ -5,6 +5,7 @@ import { EarthGlobe } from '../../components/earth-globe';
 import { useSatellites } from '../../hooks/use-satellites';
 import { SatellitePanel } from '../../components/satellite-panel';
 import { LiveClock } from '../../components/live-clock';
+import { Toggle } from '../../components/toggle';
 import type { SatPosition } from '../../hooks/use-satellites';
 import { FLEETS, type FleetId } from '../../constants/fleet';
 
@@ -13,6 +14,7 @@ export default function HomePage() {
   const { positions, loading, error, clearError } = useSatellites(fleet);
   const [selected, setSelected] = useState<SatPosition | null>(null);
   const [centerOn, setCenterOn] = useState<[number, number] | undefined>();
+  const [autoRotate, setAutoRotate] = useState(false);
   const centeredForFleet = useRef<string | null>(null);
 
   useEffect(() => {
@@ -47,8 +49,17 @@ export default function HomePage() {
           satellites={positions}
           onSatClick={setSelected}
           centerOn={centerOn}
+          autoRotate={autoRotate}
         />
       </div>
+
+      {/* Auto-rotate toggle — top left */}
+      <Toggle
+        label="Rotate"
+        checked={autoRotate}
+        onChange={setAutoRotate}
+        className="fixed top-4 left-4 z-10"
+      />
 
       {/* Satellite detail panel */}
       {selected && (
