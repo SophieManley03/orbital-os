@@ -10,7 +10,12 @@ import {
   degreesLong,
 } from 'satellite.js';
 import type { SatRec } from 'satellite.js';
-import { MAX_SATS, REFRESH_MS } from '../constants/satellites';
+import {
+  MAX_SATS,
+  REFRESH_MS,
+  STATION_RENAMES,
+  STATION_PART_PATTERNS,
+} from '../constants/satellites';
 
 export interface SatPosition {
   name: string;
@@ -50,7 +55,15 @@ function reducer(state: State, action: Action): State {
   }
 }
 
-function parseTLEs(raw: string): { names: string[]; satrecs: SatRec[] } {
+// Returns the display name, or null if the object is part of a station
+// that is already represented by its core module.
+function stationName(name: string): string | null {
+  if (name in STATION_RENAMES) return STATION_RENAMES[name];
+  if (STATION_PART_PATTERNS.some((re) => re.test(name))) return null;
+  return name;
+}
+
+function parseTLEs(raw: string, group: string): { names: string[]; satrecs: SatRec[] } {
   const lines = raw
     .trim()
     .split('\n')
@@ -60,9 +73,12 @@ function parseTLEs(raw: string): { names: string[]; satrecs: SatRec[] } {
   const satrecs: SatRec[] = [];
 
   for (let i = 0; i + 2 < lines.length; i += 3) {
+    let name: string | null = lines[i].replace(/^0 /, '').trim();
+    if (group === 'stations') name = stationName(name);
+    if (name === null) continue;
     try {
       satrecs.push(twoline2satrec(lines[i + 1], lines[i + 2]));
-      names.push(lines[i].replace(/^0 /, '').trim());
+      names.push(name);
     } catch {
       // skip malformed TLE blocks
     }
@@ -116,7 +132,7 @@ export function useSatellites(group: string | null) {
       })
       .then((raw) => {
         if (cancelled) return;
-        store.current = parseTLEs(raw);
+        store.current = parseTLEs(raw, group);
         dispatch({ type: 'FETCH_SUCCESS', positions: computePositions(store.current.names, store.current.satrecs) });
       })
       .catch((err: unknown) => {
