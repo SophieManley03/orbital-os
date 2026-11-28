@@ -17,6 +17,11 @@ export default function HomePage() {
   const [autoRotate, setAutoRotate] = useState(false);
   const centeredForFleet = useRef<string | null>(null);
 
+  // `selected` is a click-time snapshot; follow the live position as it refreshes.
+  const selectedLive = selected
+    ? positions.find((p) => p.name === selected.name) ?? selected
+    : null;
+
   useEffect(() => {
     if (fleet && positions.length > 0 && centeredForFleet.current !== fleet) {
       centeredForFleet.current = fleet;
@@ -50,6 +55,7 @@ export default function HomePage() {
           onSatClick={setSelected}
           centerOn={centerOn}
           autoRotate={autoRotate}
+          footprints={selectedLive ? [selectedLive] : []}
         />
       </div>
 
@@ -62,8 +68,8 @@ export default function HomePage() {
       />
 
       {/* Satellite detail panel */}
-      {selected && (
-        <SatellitePanel sat={selected} onClose={() => setSelected(null)} />
+      {selectedLive && (
+        <SatellitePanel sat={selectedLive} onClose={() => setSelected(null)} />
       )}
 
       {/* Error toast — top right */}

@@ -6,6 +6,7 @@ import { feature } from 'topojson-client';
 import type { FeatureCollection, Geometry } from 'geojson';
 import type { SatPosition } from '../hooks/use-satellites';
 import { antisolarPoint } from '../lib/solar';
+import { footprintRadiusDeg } from '../lib/coverage';
 import { useNow } from '../hooks/use-now';
 
 import { SIZE, RADIUS, CX, CY, SENSITIVITY, HALF_PI, LABEL_THRESHOLD, AUTO_ROTATE_DEG_PER_MS } from '../constants/globe';
@@ -22,9 +23,10 @@ interface EarthGlobeProps {
   onSatClick?: (sat: SatPosition) => void;
   centerOn?: [number, number]; // [lon, lat] — snaps globe to show this point
   autoRotate?: boolean;
+  footprints?: SatPosition[]; // satellites whose coverage cone is drawn on the surface
 }
 
-export function EarthGlobe({ satellites = [], onSatClick, centerOn, autoRotate = false }: EarthGlobeProps) {
+export function EarthGlobe({ satellites = [], onSatClick, centerOn, autoRotate = false, footprints = [] }: EarthGlobeProps) {
   const [rotation, setRotation] = useState<Rotation>([-10, -20]);
   const [land, setLand] = useState<FeatureCollection<Geometry> | null>(null);
   const rotRef = useRef<Rotation>([-10, -20]);
@@ -124,6 +126,14 @@ export function EarthGlobe({ satellites = [], onSatClick, centerOn, autoRotate =
     ? NIGHT_LAYERS.map(r => pathGen(geoCircle().center(nightCenter).radius(r)()))
     : [];
 
+  // Coverage footprints: outer ring = geometric horizon (0° elevation),
+  // filled cap = usable link area (≥ 10° elevation).
+  const footprintPaths = footprints.map(s => ({
+    key: s.name,
+    horizon: pathGen(geoCircle().center([s.lon, s.lat]).radius(footprintRadiusDeg(s.alt, 0))()),
+    link: pathGen(geoCircle().center([s.lon, s.lat]).radius(footprintRadiusDeg(s.alt))()),
+  }));
+
   const showLabels = satellites.length > 0 && satellites.length <= LABEL_THRESHOLD;
   const center: [number, number] = [-rotation[0], -rotation[1]];
 
@@ -202,6 +212,24 @@ export function EarthGlobe({ satellites = [], onSatClick, centerOn, autoRotate =
         <g clipPath="url(#sphereClip)" pointerEvents="none">
           {nightPaths.map((d, i) => d && (
             <path key={i} d={d} fill="rgba(0,4,12,0.2)" />
+          ))}
+        </g>
+      )}
+
+      {/* Coverage footprints */}
+      {footprintPaths.length > 0 && (
+        <g clipPath="url(#sphereClip)" pointerEvents="none">
+          {footprintPaths.map(f => (
+            <g key={f.key}>
+              {f.horizon && (
+                <path d={f.horizon} fill="rgba(255,196,64,0.05)" stroke="rgba(255,196,64,0.45)"
+                  strokeWidth="0.7" strokeDasharray="3 4" />
+              )}
+              {f.link && (
+                <path d={f.link} fill="rgba(255,196,64,0.14)" stroke="rgba(255,196,64,0.85)"
+                  strokeWidth="1" />
+              )}
+            </g>
           ))}
         </g>
       )}

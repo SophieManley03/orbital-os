@@ -1,6 +1,7 @@
 'use client';
 
 import type { SatPosition } from '../hooks/use-satellites';
+import { footprintRadiusKm, DEFAULT_MIN_ELEVATION_DEG } from '../lib/coverage';
 
 interface SatellitePanelProps {
   sat: SatPosition;
@@ -58,6 +59,13 @@ export function SatellitePanel({ sat, onClose }: SatellitePanelProps) {
         <Row label="VELOCITY"    value={`${sat.velocity.toFixed(2)} KM/S`} />
         <Row label="INCLINATION" value={`${sat.inclination.toFixed(2)}°`} />
         <Row label="PERIOD"      value={`${sat.period.toFixed(1)} MIN`} />
+      </div>
+
+      {/* Coverage footprint */}
+      <div className="px-3 py-2.5 border-b border-cyan-400/10">
+        <div className="text-cyan-200/35 mb-2 text-[0.55rem]">COVERAGE</div>
+        <Row label="HORIZON R" value={`${Math.round(footprintRadiusKm(sat.alt, 0)).toLocaleString()} KM`} />
+        <Row label={`LINK R ≥${DEFAULT_MIN_ELEVATION_DEG}°`} value={`${Math.round(footprintRadiusKm(sat.alt)).toLocaleString()} KM`} />
       </div>
 
       {/* Position */}
