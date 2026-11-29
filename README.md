@@ -1,72 +1,75 @@
 # orbital_os
 
-> A monorepo for the Orbital OS project (frontend, API, shared packages).
+> A real-time satellite tracker: live orbital positions plotted on an interactive 3D globe.
+
+Orbital OS fetches current TLE (two-line element) data from [CelesTrak](https://celestrak.org), propagates each orbit in the browser with [satellite.js](https://github.com/shashwatak/satellite-js), and renders the results on a D3 orthographic globe.
+
+## Features
+
+- **Fleet selection**: switch between Starlink, space stations, GPS, Galileo and OneWeb
+- **Live positions**: recomputed every 30 s from cached TLEs, with no refetch
+- **Satellite details**: click a satellite to see altitude, velocity, inclination and orbital period
+- **Coverage footprint**: shows the ground area a selected satellite can see (geometric horizon, and link radius at ≥10° elevation)
+- **Day/night terminator**: the night side is shaded from a computed subsolar point
+- **Globe controls**: drag to rotate, with an optional auto-rotate toggle
+- **Station merging**: ISS and Tiangong modules and docked vehicles collapse into a single entry each
 
 ## Repository layout
 
-- `apps/` — application services
-  - `api/` — NestJS backend
-  - `web/` — Next.js frontend
-- `packages/` — shared libraries and components (`ui`, `utils`, `config/graphql`, ...)
-- `config/`, `turbo.json`, `pnpm-workspace.yaml` — build and workspace config
+```
+apps/
+  web/                 Next.js 16 app (React 19, Tailwind 4)
+    app/
+      page.tsx         Landing screen
+      home/page.tsx    Main tracker view
+      api/tle/         Proxy route to CelesTrak (cached 1 h)
+    components/        Globe, satellite panel, clock, toggle
+    hooks/             useSatellites (fetch + propagate), useNow
+    lib/               Coverage and solar-position maths
+    constants/         Fleet list, globe and satellite settings
+packages/              Shared packages (currently empty)
+turbo.json             Turborepo task config
+pnpm-workspace.yaml    Workspace definition
+```
 
 ## Requirements
 
-- Node.js (16+ recommended)
-- pnpm
+- Node.js 22 (see `.nvmrc`)
+- pnpm 11
 
-## Quick start (local)
-
-Install dependencies from the repo root:
+## Getting started
 
 ```bash
+nvm use
 pnpm install
+pnpm dev
 ```
 
-Start the development servers (from root):
+Then open [http://localhost:3000](http://localhost:3000).
+
+To run only the web app:
 
 ```bash
-pnpm dev
+pnpm --filter web dev
 ```
 
-Or run apps individually:
+## Scripts
 
-```bash
-cd apps/web
-pnpm dev
+Run these from the repo root. Turborepo runs each one across the workspace.
 
-cd ../api
-pnpm dev
-```
+| Command          | Description              |
+| ---------------- | ------------------------ |
+| `pnpm dev`       | Start the dev server     |
+| `pnpm build`     | Production build         |
+| `pnpm lint`      | Run ESLint               |
 
-## Useful scripts
+## How it works
 
-Typical root scripts to add if not present:
-
-- `pnpm -w dev` — start all apps in workspace
-- `pnpm -w build` — build all apps
-- `pnpm -w lint` — run linters across workspace
-- `pnpm -w test` — run tests across workspace
-
-## Development notes
-
-- Keep shared UI and utils inside `packages/` and publish or use workspace references.
-- Centralize GraphQL schema and run codegen from `packages/config/graphql`.
-- Use Turborepo caching and CI remote cache for faster builds.
-
-## CI / Deployment
-
-- Add a CI pipeline that runs: install, lint, typecheck, test, and turbo build.
-- Use preview deployments for PRs, and separate staging/production environments.
+1. `useSatellites(group)` requests `/api/tle?group=<fleet>`.
+2. The API route fetches the TLE set from CelesTrak, checks that it looks valid, and returns it with `s-maxage=3600` caching.
+3. The client parses the TLEs into satellite records and propagates them to the current time. Large fleets are sampled down to a maximum of 1,200 satellites (`MAX_SATS`).
+4. Every 30 s, positions are recomputed from the same records.
 
 ## Contributing
 
-Please open issues or PRs. Add a brief description of your change and update tests where applicable.
-
----
-
-For more details, inspect the `apps/` and `packages/` folders to find per-app README and scripts.
-
-RUN prisma studio: pnpm --filter @repo/db run studio
-npx prisma validate
-npx prisma migrate dev --name add_user_roles_permissions
+Open an issue or PR with a short description of the change.
